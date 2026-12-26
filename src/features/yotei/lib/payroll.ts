@@ -10,6 +10,8 @@
  *   事務時間 = 在校時間 - 授業時間 - 日当がカバーする時間 (マイナスなら0)
  *   日当は「出勤1日につき」なので、同じ日に複数シフトがあっても1回だけ付ける。
  *
+ * 交通費の支給も1日あたりの額なので、同じく1日1回だけ付ける。
+ *
  * 締め日は月ごとに区切り、月末締めは 31 を指定する。
  */
 
@@ -127,10 +129,10 @@ function workedMinutesOf(event: EventItem): number {
 
 /**
  * 1回のシフトの給与。
- * withAllowance を false にすると日当を付けない (同じ日の2件目以降に使う)。
+ * firstOfDay を false にすると、1日1回の日当と交通費を付けない (同じ日の2件目以降に使う)。
  */
-export function shiftPay(event: EventItem, job: Job, withAllowance = true): ShiftPay {
-  const transport = job.transportPaid ? job.transportPerDayYen : 0
+export function shiftPay(event: EventItem, job: Job, firstOfDay = true): ShiftPay {
+  const transport = job.transportPaid && firstOfDay ? job.transportPerDayYen : 0
   const workedMinutes = workedMinutesOf(event)
   // その日に効いていた単価で計算する（昇給前のシフトは当時の単価のまま）
   const rate = resolveRate(job, event.date)
@@ -146,7 +148,7 @@ export function shiftPay(event: EventItem, job: Job, withAllowance = true): Shif
     const officeMinutes = Math.max(0, workedMinutes - teachingMinutes - allowanceMinutes)
 
     const classPayYen = classCount * perClassYen
-    const allowanceYen = withAllowance && workedMinutes > 0 ? dailyAllowanceYen : 0
+    const allowanceYen = firstOfDay && workedMinutes > 0 ? dailyAllowanceYen : 0
     const officePayYen = Math.round((officeMinutes * officeHourlyYen) / 60)
 
     return {
@@ -214,7 +216,7 @@ export function shiftPay(event: EventItem, job: Job, withAllowance = true): Shif
 
 /**
  * 複数のシフトをまとめて計算する。
- * 日当は出勤1日につき1回なので、同じ日の2件目以降には付けない。
+ * 日当と交通費は出勤1日につき1回なので、同じ日の2件目以降には付けない。
  */
 export function shiftPays(events: EventItem[], job: Job): ShiftPay[] {
   const seenDates = new Set<string>()

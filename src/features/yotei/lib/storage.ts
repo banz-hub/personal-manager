@@ -16,7 +16,7 @@ import type {
   Trip,
 } from '../types'
 import { DEFAULT_PROFILE } from '../types'
-import { shiftLabelsOf } from './classSlots'
+import { shiftLabelsOf, splitShifts } from './classSlots'
 
 /** アプリが持つデータ一式 */
 export interface AppData {
@@ -100,7 +100,7 @@ class IndexedDbRepository implements Repository {
         Object.assign(data, { [key]: value })
       }
     }
-    data.events = dropShiftPrefix(data.events)
+    data.events = splitShifts(dropShiftPrefix(data.events), data.jobs)
     return data
   }
 
@@ -144,7 +144,7 @@ export function parseBackup(raw: unknown): AppData {
     timetableLines: data.timetableLines ?? [],
     passes: data.passes ?? [],
     courses: data.courses ?? [],
-    events: dropShiftPrefix(data.events ?? []),
+    events: splitShifts(dropShiftPrefix(data.events ?? []), data.jobs ?? []),
     jobs: data.jobs ?? [],
     trips: data.trips ?? [],
     expenses: data.expenses ?? [],

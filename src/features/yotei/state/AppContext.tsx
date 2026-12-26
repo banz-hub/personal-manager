@@ -10,7 +10,8 @@ import {
 } from 'react'
 import type { AppData } from '../lib/storage'
 import { EMPTY_DATA, repository } from '../lib/storage'
-import type { Profile } from '../types'
+import { saveShift } from '../lib/classSlots'
+import type { EventItem, Profile } from '../types'
 
 /** id を持つ配列のキー (profile 以外) */
 export type ListKey = Exclude<keyof AppData, 'profile'>
@@ -23,6 +24,8 @@ interface AppState {
   setProfile: (patch: Partial<Profile>) => void
   /** id が一致すれば置き換え、無ければ末尾に追加 */
   upsert: <K extends ListKey>(key: K, item: AppData[K][number]) => void
+  /** 予定を保存する。間の空いたバイト（XYABC）は、まとまりごとに分けて入る */
+  saveEvent: (event: EventItem) => void
   remove: (key: ListKey, id: string) => void
   /** 複数件をまとめて置き換える */
   replaceList: <K extends ListKey>(key: K, items: AppData[K]) => void
@@ -84,6 +87,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [persist],
   )
 
+  const saveEvent = useCallback(
+    (event: EventItem) => {
+      persist('events', saveShift(latest.current.events, event, latest.current.jobs))
+    },
+    [persist],
+  )
+
   const remove = useCallback(
     (key: ListKey, id: string) => {
       const list = latest.current[key] as unknown as Entity[]
@@ -114,8 +124,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo<AppState>(
-    () => ({ ready, data, setProfile, upsert, remove, replaceList, replaceAll, reset }),
-    [ready, data, setProfile, upsert, remove, replaceList, replaceAll, reset],
+    () => ({ ready, data, setProfile, upsert, saveEvent, remove, replaceList, replaceAll, reset }),
+    [ready, data, setProfile, upsert, saveEvent, remove, replaceList, replaceAll, reset],
   )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

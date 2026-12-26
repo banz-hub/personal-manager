@@ -103,7 +103,7 @@ export default function PayPage() {
                 value={formatYen(s.officePayYen)}
                 sub={s.officeMinutes > 0 ? formatDuration(s.officeMinutes) : '0分'}
               />
-              <Stat label="在校" value={formatDuration(s.workedMinutes)} sub={`${s.shifts.length}回`} />
+              <Stat label="在校" value={formatDuration(s.workedMinutes)} sub={`${new Set(s.shifts.map((x) => x.event.date)).size}日`} />
               {s.transportYen > 0 ? <Stat label="交通費" value={formatYen(s.transportYen)} /> : null}
             </div>
           ) : (
@@ -111,7 +111,7 @@ export default function PayPage() {
               <Stat
                 label="勤務"
                 value={formatDuration(s.workedMinutes)}
-                sub={`${s.shifts.length}回`}
+                sub={`${new Set(s.shifts.map((x) => x.event.date)).size}日`}
               />
               <Stat label="基本給" value={formatYen(s.basePayYen)} />
               <Stat label="深夜割増" value={formatYen(s.nightExtraYen)} />
@@ -136,7 +136,7 @@ export default function PayPage() {
                         {sh.officeMinutes > 0
                           ? ` / 事務 ${formatDuration(sh.officeMinutes)}`
                           : ' / 事務なし'}
-                        {sh.allowanceYen === 0 ? ' / 日当はこの日の1件目に計上' : ''}
+                        {sh.allowanceYen === 0 ? ' / 日当と交通費はこの日の1件目に計上' : ''}
                       </p>
                     ) : (
                       <p className="muted small">

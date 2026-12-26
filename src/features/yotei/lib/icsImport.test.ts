@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EventItem, Job } from '../types'
-import { DEFAULT_CLASS_SLOTS } from './classSlots'
+import { DEFAULT_CLASS_SLOTS, splitShifts } from './classSlots'
 import { applyEvents, occurrences, parseIcs, planImport } from './icsImport'
 import { buildIcs } from './ics'
 import { isZip, readIcsFromZip } from './zip'
@@ -393,5 +393,25 @@ describe('zip', () => {
   it('zip でなければ、そう分かる', async () => {
     expect(isZip(new TextEncoder().encode('BEGIN:VCALENDAR'))).toBe(false)
     await expect(readIcsFromZip(new Uint8Array(30))).rejects.toThrow('読めませんでした')
+  })
+})
+
+describe('間の空いたバイト', () => {
+  // このテストの仕事には Z があるので、XY と BC の間（Z と A が抜ける）で切れる
+  const text = ics(shift('long', 'XYBC', '20270103T235000Z', '20270104T105500Z'))
+
+  it('分けて取り込み、もう一度取り込んでも増えない', () => {
+    const events = applyEvents([], plan(text))
+    expect(events.map((e) => `${e.title} ${e.start}-${e.end}`)).toEqual([
+      'XY 08:50-12:25',
+      'BC 16:20-19:55',
+    ])
+    expect(plan(text, events)).toMatchObject({ add: [], update: [], same: 2 })
+  })
+
+  it('アプリで分けた 2 件が手元にあれば、分ける前のファイルを読んでも足さない', () => {
+    const before = ev({ id: 'e1', title: 'XYBC', category: 'baito', date: '2027-01-04', start: '08:50', end: '19:55', jobId: 'j1', classSlotIds: ['slot-x', 'slot-y', 'slot-b', 'slot-c'] })
+    const out = plan(buildIcs([before]), splitShifts([before], [JOB]))
+    expect(out).toMatchObject({ add: [], update: [], same: 2 })
   })
 })

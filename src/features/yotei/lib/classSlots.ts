@@ -6,7 +6,7 @@
  * 毎回 16:20 と 19:55 を打ち直さなくてよくする。
  */
 
-import type { ClassSlot, Job } from '../types'
+import type { ClassSlot, EventItem, Job } from '../types'
 import { fromMinutes, toMinutes } from './date'
 import { newId } from './id'
 
@@ -54,6 +54,114 @@ export function selectionFor(job: Job, slotIds: string[]): SlotSelection | null 
     classSpanMinutes: classEndMin - classStartMin,
     stayMinutes: classEndMin + after - (classStartMin - before),
   }
+}
+
+export interface ShiftBlock {
+  slotIds: string[]
+  /** このまとまりの名前（「XY」） */
+  label: string
+  start: string
+  end: string
+}
+
+/**
+ * 選んだコマを、続けて働くまとまりに分ける（XYABC → XY と ABC）。
+ *
+ * **間が空いたところは休憩で、勤務ではない**（2026-12-26 に本人の指定）。
+ * 前のまとまりの在校が終わってから次の在校が始まるまでに間があれば、そこで切る。
+ * 5 分の休み時間のように在校時間が重なる並びは切らない。
+ *
+ * start / end を渡すと、その日の実際の入りと上がりを両端に使う。
+ * 時刻を手で直してあってコマと合わないときは、分けずに 1 つのまま返す。
+ */
+export function shiftBlocks(
+  job: Job,
+  slotIds: string[],
+  start?: string,
+  end?: string,
+): ShiftBlock[] {
+  const all = selectionFor(job, slotIds)
+  if (!all) return []
+  const { before, after } = attendPadding(job)
+
+  const groups: ClassSlot[][] = []
+  let lastEnd = -Infinity
+  for (const slot of all.slots) {
+    const from = toMinutes(slot.start)
+    if (groups.length === 0 || from - before > lastEnd + after) groups.push([slot])
+    else groups[groups.length - 1].push(slot)
+    lastEnd = Math.max(lastEnd, toMinutes(slot.end))
+  }
+
+  const blocks = groups.map((slots) => {
+    const ids = slots.map((s) => s.id)
+    const part = selectionFor(job, ids) as SlotSelection
+    return { slotIds: ids, label: slotLabels(slots), start: part.start, end: part.end }
+  })
+  const first = blocks[0]
+  const last = blocks[blocks.length - 1]
+  const from = start ?? first.start
+  const to = end ?? last.end
+  if (
+    blocks.length > 1 &&
+    (toMinutes(from) >= toMinutes(first.end) || toMinutes(to) <= toMinutes(last.start))
+  ) {
+    return [{ slotIds: all.slots.map((s) => s.id), label: slotLabels(all.slots), start: from, end: to }]
+  }
+  first.start = from
+  last.end = to
+  return blocks
+}
+
+/**
+ * 間の空いたバイトの予定を、まとまりごとの予定に分ける。分けるところが無ければそのまま返す。
+ *
+ * 2 件目からの id は元の id から作る。読むたびに同じ id になるので、何度通しても増えない。
+ */
+export function splitShift(event: EventItem, jobs: Job[]): EventItem[] {
+  const job = event.category === 'baito' ? jobs.find((j) => j.id === event.jobId) : undefined
+  if (!job || !event.classSlotIds?.length) return [event]
+  const blocks = shiftBlocks(job, event.classSlotIds, event.start, event.end)
+  if (blocks.length < 2) return [event]
+
+  const auto = isAutoShiftTitle(event.title, job)
+  return blocks.map((b, i) => ({
+    ...event,
+    id: i === 0 ? event.id : `${event.id}-${i + 1}`,
+    title: auto ? b.label : event.title,
+    start: b.start,
+    end: b.end,
+    classSlotIds: b.slotIds,
+    classCount: b.slotIds.length,
+    // 間の時間はもう勤務に入っていないので、休憩としては引かない
+    breakMinutes: undefined,
+    ...(event.sourceUid && i > 0 ? { sourceUid: `${event.sourceUid}/${i + 1}` } : {}),
+  }))
+}
+
+/** 予定の一覧まるごと。すでに分けた 2 件目があれば、それを残して二重にしない */
+export function splitShifts(events: EventItem[], jobs: Job[]): EventItem[] {
+  const ids = new Set(events.map((e) => e.id))
+  return events.flatMap((e) => splitShift(e, jobs).filter((p) => p.id === e.id || !ids.has(p.id)))
+}
+
+/**
+ * 予定を 1 件保存する。間の空いたバイトは、まとまりごとに分けて入れる。
+ * 前に分けた 2 件目が同じ日に残っていれば、増やさずに置き換える。
+ */
+export function saveShift(events: EventItem[], event: EventItem, jobs: Job[]): EventItem[] {
+  const parts = splitShift(event, jobs).map((p) => {
+    // 前の 2 件目を別の日へ動かしてあったら、それは別の勤務なので上書きしない
+    const old = events.find((e) => e.id === p.id)
+    return p.id !== event.id && old && old.date !== p.date ? { ...p, id: newId('ev') } : p
+  })
+  const next = new Map(parts.map((p) => [p.id, p]))
+  const kept = events.map((e) => {
+    const p = next.get(e.id)
+    next.delete(e.id)
+    return p ?? e
+  })
+  return [...kept, ...next.values()]
 }
 
 /** コマの並びから、次のコマを作るときの初期値（前のコマの終わりから5分後に90分） */

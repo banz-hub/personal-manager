@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import type { Job } from '../types'
+import type { EventItem, Job } from '../types'
 import {
   DEFAULT_CLASS_SLOTS,
   isAutoShiftTitle,
+  saveShift,
   selectionFor,
+  shiftBlocks,
   shiftLabelsOf,
   shiftTitle,
   slotLabels,
+  splitShifts,
 } from './classSlots'
+import { shiftPays } from './payroll'
 
 const JOB: Job = {
   id: 'j1',
@@ -90,5 +94,70 @@ describe('古い名前を今の書き方に揃える', () => {
     expect(shiftLabelsOf('バイト')).toBe(null)
     expect(shiftLabelsOf('BCD')).toBe(null)
     expect(shiftLabelsOf('明光 テスト対策')).toBe(null)
+  })
+})
+
+describe('間が空いたら勤務を分ける', () => {
+  const ev = (patch: Partial<EventItem> = {}): EventItem => ({
+    id: 'e',
+    title: 'XYABC',
+    category: 'baito',
+    date: '2027-01-04',
+    start: '08:50',
+    end: '19:55',
+    needsTravel: true,
+    jobId: 'j1',
+    classSlotIds: idsOf('X', 'Y', 'A', 'B', 'C'),
+    classCount: 5,
+    ...patch,
+  })
+  const spans = (list: EventItem[]) => list.map((e) => `${e.title} ${e.start}-${e.end}`)
+
+  it('XYABC は XY と ABC になる', () => {
+    expect(spans(splitShifts([ev()], [JOB]))).toEqual(['XY 08:50-12:25', 'ABC 14:45-19:55'])
+  })
+
+  it('続きのコマは分けず、途中のコマが抜けたところでは分ける', () => {
+    expect(shiftBlocks(JOB, idsOf('A', 'B', 'C', 'D'))).toHaveLength(1)
+    expect(shiftBlocks(JOB, idsOf('B', 'D')).map((b) => b.label)).toEqual(['B', 'D'])
+  })
+
+  it('直してある入りと上がりは残し、コマと合わない時刻なら分けない', () => {
+    expect(spans(splitShifts([ev({ start: '08:30', end: '20:30' })], [JOB]))).toEqual([
+      'XY 08:30-12:25',
+      'ABC 14:45-20:30',
+    ])
+    expect(splitShifts([ev({ end: '12:00' })], [JOB])).toHaveLength(1)
+  })
+
+  it('何度通しても増えず、自分で書いた名前は残る', () => {
+    const once = splitShifts([ev({ title: 'テスト対策' })], [JOB])
+    expect(once.map((e) => e.title)).toEqual(['テスト対策', 'テスト対策'])
+    expect(splitShifts(once, [JOB])).toEqual(once)
+  })
+
+  it('保存し直しても 2 件目を増やさない。別の日へ動かした 2 件目は上書きしない', () => {
+    const saved = saveShift([], ev(), [JOB])
+    expect(saveShift(saved, ev(), [JOB])).toHaveLength(2)
+    const moved = saved.map((e) => (e.id === 'e-2' ? { ...e, date: '2027-01-09' } : e))
+    const again = saveShift(moved, ev(), [JOB])
+    expect(again).toHaveLength(3)
+    expect(again.find((e) => e.id === 'e-2')?.date).toBe('2027-01-09')
+  })
+
+  it('間は給与に入らず、日当と交通費は 1 日 1 回だけ', () => {
+    const job = {
+      ...JOB,
+      nightStart: '22:00',
+      nightEnd: '05:00',
+      transportPaid: true,
+      transportPerDayYen: 500,
+    } as Job
+    const pays = shiftPays(splitShifts([ev()], [job]), job)
+    expect(pays.map((p) => p.workedMinutes)).toEqual([215, 310])
+    expect(pays.map((p) => p.officeMinutes)).toEqual([0, 0])
+    expect(pays.map((p) => p.allowanceYen)).toEqual([448, 0])
+    expect(pays.map((p) => p.transportYen)).toEqual([500, 0])
+    expect(pays.map((p) => p.classCount)).toEqual([2, 3])
   })
 })

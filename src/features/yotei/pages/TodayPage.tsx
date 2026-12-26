@@ -19,7 +19,7 @@ import { useApp } from '../state/AppContext'
 import { CATEGORY_LABELS, type EventItem } from '../types'
 
 export default function TodayPage() {
-  const { data, upsert } = useApp()
+  const { data, upsert, saveEvent } = useApp()
   const [dateKey, setDateKey] = useState(todayKey())
   const [now, setNow] = useState(() => new Date())
   const [editing, setEditing] = useState<EventItem | null>(null)
@@ -276,7 +276,7 @@ export default function TodayPage() {
             type="button"
             className="btn primary"
             onClick={() => {
-              if (editing) upsert('events', editing)
+              if (editing) saveEvent(editing)
               setEditing(null)
             }}
           >

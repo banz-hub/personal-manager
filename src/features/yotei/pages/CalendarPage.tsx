@@ -67,7 +67,7 @@ function monthGrid(ym: string): Array<{ dateKey: string; inMonth: boolean }> {
  * 1 ページ目の「週で見る」から来たときは `?d=` の日の週を開く。
  */
 export default function CalendarPage() {
-  const { data, upsert, remove } = useApp()
+  const { data, saveEvent, remove } = useApp()
   const [params] = useSearchParams()
   const requested = params.get('d')
   const today = todayKey()
@@ -314,7 +314,7 @@ export default function CalendarPage() {
             type="button"
             className="btn primary"
             onClick={() => {
-              if (editing) upsert('events', editing)
+              if (editing) saveEvent(editing)
               setEditing(null)
             }}
           >

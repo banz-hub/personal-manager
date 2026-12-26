@@ -4,7 +4,7 @@ import { useApp } from '../state/AppContext'
 import { newId } from '../lib/id'
 import { knownStations } from '../lib/routes'
 import { payTypeOf } from '../lib/payroll'
-import { isAutoShiftTitle, selectionFor, shiftTitle } from '../lib/classSlots'
+import { isAutoShiftTitle, selectionFor, shiftBlocks, shiftTitle } from '../lib/classSlots'
 import { guessCategory } from '../lib/guess'
 import { CATEGORY_LABELS, type EventCategory, type EventItem } from '../types'
 import { ChipGroup, Field, FieldRow, StationInput } from './ui'
@@ -89,6 +89,11 @@ export default function EventForm({
   const hasSlots = (selectedJob?.classSlots?.length ?? 0) > 0
   const slotInfo =
     selectedJob && hasSlots ? selectionFor(selectedJob, value.classSlotIds ?? []) : null
+
+  const blocks =
+    selectedJob && slotInfo
+      ? shiftBlocks(selectedJob, value.classSlotIds ?? [], value.start, value.end)
+      : []
 
   return (
     <>
@@ -212,7 +217,12 @@ export default function EventForm({
             </Field>
           ) : null}
 
-          {slotInfo ? (
+          {blocks.length > 1 ? (
+            <p className="muted small">
+              間が空くので {blocks.length} 件に分けて保存します（間は休憩で、給与に入りません）:{' '}
+              {blocks.map((b) => `${b.label} ${b.start} - ${b.end}`).join(' / ')}
+            </p>
+          ) : slotInfo ? (
             <p className="muted small">
               授業 {slotInfo.classStart} - {slotInfo.classEnd}（{slotInfo.slots.length}コマ）/ 在校{' '}
               {slotInfo.start} - {slotInfo.end}

@@ -18,7 +18,7 @@
  */
 
 import type { EventCategory, EventItem, Job, Place, Trip } from '../types'
-import { selectionFor, shiftLabelsOf, shiftTitle, isAutoShiftTitle } from './classSlots'
+import { selectionFor, shiftBlocks, shiftLabelsOf, shiftTitle, isAutoShiftTitle } from './classSlots'
 import { addDays, parseDate, toDateKey, toMinutes, toTimeKey } from './date'
 import { deviceTimeZone } from './ics'
 import { guessCategory, normalize } from './guess'
@@ -458,6 +458,27 @@ function shiftOf(o: Occurrence, jobs: Job[]): { fields: ShiftFields; title: stri
   return null
 }
 
+/**
+ * 間の空いたバイト（XYABC）を、まとまりごとの勤務に開く。アプリの予定も同じ分け方なので、
+ * 開いてから突き合わせないと、分けた 2 件目が毎回足されてしまう。
+ */
+function splitOccurrence(o: Occurrence, jobs: Job[]): Occurrence[] {
+  if (o.start == null || o.end == null) return [o]
+  const shift = shiftOf(o, jobs)
+  const job = jobs.find((j) => j.id === shift?.fields.jobId)
+  if (!job || !shift?.fields.classSlotIds) return [o]
+  const blocks = shiftBlocks(job, shift.fields.classSlotIds, o.start, o.end)
+  if (blocks.length < 2) return [o]
+  return blocks.map((b, i) => ({
+    ...o,
+    key: i === 0 ? o.key : `${o.key}/${i + 1}`,
+    uid: i === 0 ? o.uid : o.uid.replace(/(@|$)/, `-${i + 1}$1`),
+    title: isAutoShiftTitle(o.title, job) ? b.label : o.title,
+    start: b.start,
+    end: b.end,
+  }))
+}
+
 function placeOf(location: string, places: Place[]): Place | undefined {
   const where = normalize(location)
   return where
@@ -592,7 +613,9 @@ export function planImport(input: PlanInput): ImportPlan {
   }
 
   const taken = new Set<string>()
-  for (const o of latestOnly(expanded.flatMap((x) => x.list))) {
+  for (const o of latestOnly(
+    expanded.flatMap((x) => x.list).flatMap((x) => splitOccurrence(x, jobs)),
+  )) {
     // 日をまたぐ時刻つきの予定（夜勤など）は 1 日の予定に入る。24 時間を超えるものだけ終日扱い
     const long = o.start != null && o.endDate > addDays(o.date, 1)
     if (o.start == null || long) {
