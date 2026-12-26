@@ -17,6 +17,7 @@
  */
 
 import type { EventItem, Job, JobRate, PayType } from '../types'
+import { selectionFor } from './classSlots'
 import { daysInMonth, overlapMinutes, toMinutes } from './date'
 
 /** コマ給制の値が未設定のときに使う既定値 */
@@ -150,7 +151,13 @@ export function shiftPay(
     // コマを選んでいればその数、選んでいなければ手入力のコマ数
     const selectedCount = event.classSlotIds?.length ?? 0
     const classCount = selectedCount > 0 ? selectedCount : Math.max(0, event.classCount ?? 0)
-    const teachingMinutes = classCount * classMinutes
+    // 1コマ 95 分は 5 分休みを含む。間で切れたところに 5 分休みは無いので、
+    // 同じ日の 2 件目以降は、授業の始まりから終わりまでを超えて数えない
+    const span = firstOfDay ? null : selectionFor(job, event.classSlotIds ?? [])
+    const teachingMinutes = Math.min(
+      classCount * classMinutes,
+      span?.classSpanMinutes ?? Infinity,
+    )
     // 在校時間のうち、授業でも日当でもカバーされない部分だけが事務給になる
     const officeMinutes = Math.max(
       0,

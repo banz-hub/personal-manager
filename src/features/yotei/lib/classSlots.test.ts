@@ -158,9 +158,20 @@ describe('間が空いたら勤務を分ける', () => {
   })
 
   it('日当がカバーする時間は 1 日に 1 回だけ引く', () => {
-    // 20:30 まで残った日: 在校 195+335、授業 475、日当 25 → 事務 30 分
-    const pays = shiftPays(splitShifts([ev({ end: '20:30' })], [JOB]), JOB)
-    expect(pays.reduce((sum, p) => sum + p.officeMinutes, 0)).toBe(30)
+    const office = (patch: Partial<EventItem>) =>
+      shiftPays(splitShifts([ev(patch)], [JOB]), JOB).reduce((sum, p) => sum + p.officeMinutes, 0)
+    expect(office({})).toBe(0)
+    // ふだんの上がり 19:55 から 20:30 までの 35 分が、そのまま事務になる
+    expect(office({ end: '20:30' })).toBe(35)
+    // 早く来たぶんも同じ
+    expect(office({ start: '08:30' })).toBe(20)
+    // 間の空かない日と、2 回切れる日でも同じ数え方になる
+    const bc = { classSlotIds: idsOf('B', 'C'), start: '16:20' }
+    expect(office({ ...bc, end: '19:55' })).toBe(0)
+    expect(office({ ...bc, end: '20:30' })).toBe(35)
+    const xad = { classSlotIds: idsOf('X', 'A', 'D') }
+    expect(office({ ...xad, end: '21:30' })).toBe(0)
+    expect(office({ ...xad, end: '22:05' })).toBe(35)
   })
 
   it('間は給与に入らず、日当と交通費は 1 日 1 回だけ', () => {
