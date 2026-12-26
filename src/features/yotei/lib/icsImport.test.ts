@@ -403,8 +403,8 @@ describe('間の空いたバイト', () => {
   it('分けて取り込み、もう一度取り込んでも増えない', () => {
     const events = applyEvents([], plan(text))
     expect(events.map((e) => `${e.title} ${e.start}-${e.end}`)).toEqual([
-      'XY 08:50-12:25',
-      'BC 16:20-19:55',
+      'XY 08:50-12:05',
+      'BC 16:30-19:55',
     ])
     expect(plan(text, events)).toMatchObject({ add: [], update: [], same: 2 })
   })

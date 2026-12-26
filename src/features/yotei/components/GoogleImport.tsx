@@ -1,5 +1,6 @@
 import { useState, type ChangeEvent } from 'react'
 import { formatDate, todayKey } from '../lib/date'
+import { splitShifts } from '../lib/classSlots'
 import { applyEvents, planImport, type ImportPlan } from '../lib/icsImport'
 import { isZip, readIcsFromZip } from '../lib/zip'
 import { useApp } from '../state/AppContext'
@@ -59,7 +60,7 @@ export default function GoogleImport() {
 
   const commit = () => {
     if (!plan) return
-    replaceList('events', applyEvents(data.events, plan))
+    replaceList('events', splitShifts(applyEvents(data.events, plan), data.jobs))
     if (plan.trips.length > 0) replaceList('trips', [...data.trips, ...plan.trips])
     setMessage(
       `取り込みました（追加 ${plan.add.length + plan.trips.length}件 / 更新 ${plan.update.length}件）`,

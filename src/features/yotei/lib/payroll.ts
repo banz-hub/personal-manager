@@ -9,6 +9,7 @@
  *   1日の給与 = コマ数 × コマ給 + 日当 + 事務時間 × 事務時給 ÷ 60
  *   事務時間 = 在校時間 - 授業時間 - 日当がカバーする時間 (マイナスなら0)
  *   日当は「出勤1日につき」なので、同じ日に複数シフトがあっても1回だけ付ける。
+ *   日当がカバーする時間も1日ぶんで1回だけ引く（残りを次のシフトへ回す）。
  *
  * 交通費の支給も1日あたりの額なので、同じく1日1回だけ付ける。
  *
@@ -131,7 +132,13 @@ function workedMinutesOf(event: EventItem): number {
  * 1回のシフトの給与。
  * firstOfDay を false にすると、1日1回の日当と交通費を付けない (同じ日の2件目以降に使う)。
  */
-export function shiftPay(event: EventItem, job: Job, firstOfDay = true): ShiftPay {
+export function shiftPay(
+  event: EventItem,
+  job: Job,
+  firstOfDay = true,
+  /** 日当がまだカバーできる時間。省略すると1日ぶんまるごと */
+  coveredMinutes?: number,
+): ShiftPay {
   const transport = job.transportPaid && firstOfDay ? job.transportPerDayYen : 0
   const workedMinutes = workedMinutesOf(event)
   // その日に効いていた単価で計算する（昇給前のシフトは当時の単価のまま）
@@ -145,7 +152,10 @@ export function shiftPay(event: EventItem, job: Job, firstOfDay = true): ShiftPa
     const classCount = selectedCount > 0 ? selectedCount : Math.max(0, event.classCount ?? 0)
     const teachingMinutes = classCount * classMinutes
     // 在校時間のうち、授業でも日当でもカバーされない部分だけが事務給になる
-    const officeMinutes = Math.max(0, workedMinutes - teachingMinutes - allowanceMinutes)
+    const officeMinutes = Math.max(
+      0,
+      workedMinutes - teachingMinutes - (coveredMinutes ?? allowanceMinutes),
+    )
 
     const classPayYen = classCount * perClassYen
     const allowanceYen = firstOfDay && workedMinutes > 0 ? dailyAllowanceYen : 0
@@ -219,13 +229,19 @@ export function shiftPay(event: EventItem, job: Job, firstOfDay = true): ShiftPa
  * 日当と交通費は出勤1日につき1回なので、同じ日の2件目以降には付けない。
  */
 export function shiftPays(events: EventItem[], job: Job): ShiftPay[] {
-  const seenDates = new Set<string>()
+  /** 日付ごとの、日当がまだカバーできる時間 */
+  const covered = new Map<string, number>()
   return [...events]
     .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start))
     .map((event) => {
-      const first = !seenDates.has(event.date)
-      seenDates.add(event.date)
-      return shiftPay(event, job, first)
+      const left = covered.get(event.date)
+      const pay = shiftPay(event, job, left == null, left)
+      const before = left ?? resolveRate(job, event.date).allowanceMinutes
+      covered.set(
+        event.date,
+        Math.max(0, before + pay.teachingMinutes - pay.workedMinutes),
+      )
+      return pay
     })
 }
 

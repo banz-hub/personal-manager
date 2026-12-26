@@ -71,6 +71,9 @@ export interface ShiftBlock {
  * 前のまとまりの在校が終わってから次の在校が始まるまでに間があれば、そこで切る。
  * 5 分の休み時間のように在校時間が重なる並びは切らない。
  *
+ * 授業の前後の在校（10 分と 20 分）が付くのは**その日の両端だけ。**
+ * 間の側は授業の終わりと始まりちょうどで切る（XY は 12:05 まで、ABC は 14:55 から）。
+ *
  * start / end を渡すと、その日の実際の入りと上がりを両端に使う。
  * 時刻を手で直してあってコマと合わないときは、分けずに 1 つのまま返す。
  */
@@ -96,12 +99,12 @@ export function shiftBlocks(
   const blocks = groups.map((slots) => {
     const ids = slots.map((s) => s.id)
     const part = selectionFor(job, ids) as SlotSelection
-    return { slotIds: ids, label: slotLabels(slots), start: part.start, end: part.end }
+    return { slotIds: ids, label: slotLabels(slots), start: part.classStart, end: part.classEnd }
   })
   const first = blocks[0]
   const last = blocks[blocks.length - 1]
-  const from = start ?? first.start
-  const to = end ?? last.end
+  const from = start ?? all.start
+  const to = end ?? all.end
   if (
     blocks.length > 1 &&
     (toMinutes(from) >= toMinutes(first.end) || toMinutes(to) <= toMinutes(last.start))
@@ -139,10 +142,40 @@ export function splitShift(event: EventItem, jobs: Job[]): EventItem[] {
   }))
 }
 
+/**
+ * 同じ日に同じバイトが 2 件以上あるとき、間の側に付いた前後の在校を外す。
+ * 自動で入った時刻（授業の 10 分前・20 分後）だけを直し、手で直した時刻には触らない。
+ */
+function trimInnerEdges(events: EventItem[], jobs: Job[]): EventItem[] {
+  const days = new Map<string, EventItem[]>()
+  for (const e of events) {
+    if (e.category !== 'baito' || !e.jobId || !e.classSlotIds?.length) continue
+    const key = `${e.date}|${e.jobId}`
+    days.set(key, [...(days.get(key) ?? []), e])
+  }
+  const changed = new Map<string, EventItem>()
+  for (const list of days.values()) {
+    const job = jobs.find((j) => j.id === list[0].jobId)
+    if (!job || list.length < 2) continue
+    list.sort((a, b) => toMinutes(a.start) - toMinutes(b.start))
+    list.forEach((e, i) => {
+      const s = selectionFor(job, e.classSlotIds ?? [])
+      if (!s) return
+      const start = i > 0 && e.start === s.start ? s.classStart : e.start
+      const end = i < list.length - 1 && e.end === s.end ? s.classEnd : e.end
+      if (start !== e.start || end !== e.end) changed.set(e.id, { ...e, start, end })
+    })
+  }
+  return events.map((e) => changed.get(e.id) ?? e)
+}
+
 /** 予定の一覧まるごと。すでに分けた 2 件目があれば、それを残して二重にしない */
 export function splitShifts(events: EventItem[], jobs: Job[]): EventItem[] {
   const ids = new Set(events.map((e) => e.id))
-  return events.flatMap((e) => splitShift(e, jobs).filter((p) => p.id === e.id || !ids.has(p.id)))
+  return trimInnerEdges(
+    events.flatMap((e) => splitShift(e, jobs).filter((p) => p.id === e.id || !ids.has(p.id))),
+    jobs,
+  )
 }
 
 /**
@@ -161,7 +194,7 @@ export function saveShift(events: EventItem[], event: EventItem, jobs: Job[]): E
     next.delete(e.id)
     return p ?? e
   })
-  return [...kept, ...next.values()]
+  return trimInnerEdges([...kept, ...next.values()], jobs)
 }
 
 /** コマの並びから、次のコマを作るときの初期値（前のコマの終わりから5分後に90分） */

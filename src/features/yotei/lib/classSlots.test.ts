@@ -114,7 +114,7 @@ describe('間が空いたら勤務を分ける', () => {
   const spans = (list: EventItem[]) => list.map((e) => `${e.title} ${e.start}-${e.end}`)
 
   it('XYABC は XY と ABC になる', () => {
-    expect(spans(splitShifts([ev()], [JOB]))).toEqual(['XY 08:50-12:25', 'ABC 14:45-19:55'])
+    expect(spans(splitShifts([ev()], [JOB]))).toEqual(['XY 08:50-12:05', 'ABC 14:55-19:55'])
   })
 
   it('続きのコマは分けず、途中のコマが抜けたところでは分ける', () => {
@@ -124,8 +124,8 @@ describe('間が空いたら勤務を分ける', () => {
 
   it('直してある入りと上がりは残し、コマと合わない時刻なら分けない', () => {
     expect(spans(splitShifts([ev({ start: '08:30', end: '20:30' })], [JOB]))).toEqual([
-      'XY 08:30-12:25',
-      'ABC 14:45-20:30',
+      'XY 08:30-12:05',
+      'ABC 14:55-20:30',
     ])
     expect(splitShifts([ev({ end: '12:00' })], [JOB])).toHaveLength(1)
   })
@@ -145,6 +145,24 @@ describe('間が空いたら勤務を分ける', () => {
     expect(again.find((e) => e.id === 'e-2')?.date).toBe('2027-01-09')
   })
 
+  it('前の版で分けた 2 件（12:25 まで / 14:45 から）は、間の側だけ直す', () => {
+    const old = [
+      ev({ title: 'XY', end: '12:25', classSlotIds: idsOf('X', 'Y') }),
+      ev({ id: 'e-2', title: 'ABC', start: '14:45', classSlotIds: idsOf('A', 'B', 'C') }),
+    ]
+    expect(spans(splitShifts(old, [JOB]))).toEqual(['XY 08:50-12:05', 'ABC 14:55-19:55'])
+    // 1 件だけの日は両端とも残る。手で直した時刻にも触らない
+    expect(spans(splitShifts([old[0]], [JOB]))).toEqual(['XY 08:50-12:25'])
+    const byHand = [{ ...old[0], end: '12:40' }, old[1]]
+    expect(spans(splitShifts(byHand, [JOB]))[0]).toBe('XY 08:50-12:40')
+  })
+
+  it('日当がカバーする時間は 1 日に 1 回だけ引く', () => {
+    // 20:30 まで残った日: 在校 195+335、授業 475、日当 25 → 事務 30 分
+    const pays = shiftPays(splitShifts([ev({ end: '20:30' })], [JOB]), JOB)
+    expect(pays.reduce((sum, p) => sum + p.officeMinutes, 0)).toBe(30)
+  })
+
   it('間は給与に入らず、日当と交通費は 1 日 1 回だけ', () => {
     const job = {
       ...JOB,
@@ -154,7 +172,7 @@ describe('間が空いたら勤務を分ける', () => {
       transportPerDayYen: 500,
     } as Job
     const pays = shiftPays(splitShifts([ev()], [job]), job)
-    expect(pays.map((p) => p.workedMinutes)).toEqual([215, 310])
+    expect(pays.map((p) => p.workedMinutes)).toEqual([195, 300])
     expect(pays.map((p) => p.officeMinutes)).toEqual([0, 0])
     expect(pays.map((p) => p.allowanceYen)).toEqual([448, 0])
     expect(pays.map((p) => p.transportYen)).toEqual([500, 0])
